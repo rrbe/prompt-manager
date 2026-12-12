@@ -77,9 +77,10 @@ mod tests {
         assert_eq!(database.search_prompts("database").unwrap().len(), 1);
         assert_eq!(database.search_prompts("keyword").unwrap().len(), 1);
 
+        let original = database.get_prompt("mongo-review").unwrap();
         database
             .update_prompt(
-                "mongo-review",
+                &original,
                 &PromptDocument {
                     name: "sql-review".into(),
                     description: Some("relational".into()),
@@ -92,7 +93,7 @@ mod tests {
         assert!(database.search_prompts("mongo").unwrap().is_empty());
         assert_eq!(database.search_prompts("relational").unwrap().len(), 1);
 
-        database.delete_prompt("sql-review").unwrap();
+        database.delete_prompt(original.id, "sql-review").unwrap();
         assert!(database.search_prompts("relational").unwrap().is_empty());
     }
 

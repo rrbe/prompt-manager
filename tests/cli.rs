@@ -1688,6 +1688,38 @@ fn edit_uses_an_external_editor_and_protects_the_original_on_failure() {
 
 #[cfg(unix)]
 #[test]
+fn edit_does_not_overwrite_a_replacement_with_the_same_name() {
+    let directory = TempDir::new().unwrap();
+    import_prompt(
+        directory.path(),
+        "job.md",
+        "---\nname: job\n---\n\noriginal",
+    );
+    let editor = write_prompt(
+        directory.path(),
+        "editor.sh",
+        r#"set -e
+"$PM" rm job --force
+printf replacement | "$PM" add job --no-edit
+printf ' edited' >> "$1"
+"#,
+    );
+    pm(directory.path())
+        .env("EDITOR", format!("sh '{}'", editor.display()))
+        .env("PM", assert_cmd::cargo::cargo_bin!("pm"))
+        .args(["edit", "job"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("prompt not found: job"));
+    pm(directory.path())
+        .args(["get", "job"])
+        .assert()
+        .success()
+        .stdout("replacement");
+}
+
+#[cfg(unix)]
+#[test]
 fn edit_opens_the_same_document_structure_as_add() {
     use std::os::unix::fs::PermissionsExt;
 

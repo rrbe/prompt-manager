@@ -6,10 +6,10 @@ pub fn run(arguments: RemoveArgs, database: &mut Database) -> Result<()> {
     for name in &arguments.names {
         validate_name(name)?;
         // Resolve the target before asking for destructive confirmation.
-        database.get_prompt(name)?;
+        let id = database.prompt_id(name)?;
 
         if arguments.force || confirm(name)? {
-            database.delete_prompt(name)?;
+            database.delete_prompt(id, name)?;
         }
     }
     Ok(())

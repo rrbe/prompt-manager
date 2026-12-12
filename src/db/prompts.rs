@@ -77,12 +77,26 @@ impl Database {
         Ok(prompt)
     }
 
-    pub fn mark_prompt_used(&mut self, name: &str) -> Result<()> {
+    pub fn get_prompt_by_id(&mut self, id: i64) -> Result<Prompt> {
+        let transaction = self.connection.transaction()?;
+        let name: String = transaction
+            .query_row("SELECT name FROM prompts WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or_else(|| Error::PromptNotFound(id.to_string()))?;
+        let prompt =
+            query_prompt(&transaction, &name)?.ok_or_else(|| Error::PromptNotFound(name))?;
+        transaction.commit()?;
+        Ok(prompt)
+    }
+
+    pub fn mark_prompt_used(&self, id: i64, name: &str) -> Result<()> {
         let changed = self.connection.execute(
             "UPDATE prompts\n\
              SET last_used_at = ?1, use_count = use_count + 1\n\
-             WHERE name = ?2",
-            params![now_timestamp(), name],
+             WHERE id = ?2 AND name = ?3",
+            params![now_timestamp(), id, name],
         )?;
         if changed == 0 {
             return Err(Error::PromptNotFound(name.to_owned()));
@@ -90,13 +104,15 @@ impl Database {
         Ok(())
     }
 
-    pub fn update_prompt(&mut self, original_name: &str, input: &PromptDocument) -> Result<()> {
+    pub fn update_prompt(&mut self, original: &Prompt, input: &PromptDocument) -> Result<()> {
         let transaction = self.connection.transaction()?;
-        let Some(current) = query_prompt(&transaction, original_name)? else {
-            return Err(Error::PromptNotFound(original_name.to_owned()));
+        let name = &original.document.name;
+        let Some(current) = query_prompt(&transaction, name)?.filter(|p| p.id == original.id)
+        else {
+            return Err(Error::PromptNotFound(name.clone()));
         };
         let id = current.id;
-        if input.name != original_name && prompt_id(&transaction, &input.name)?.is_some() {
+        if input.name != current.document.name && prompt_id(&transaction, &input.name)?.is_some() {
             return Err(Error::PromptAlreadyExists(input.name.clone()));
         }
 
@@ -125,9 +141,12 @@ impl Database {
         Ok(())
     }
 
-    pub fn delete_prompt(&mut self, name: &str) -> Result<()> {
+    pub fn delete_prompt(&mut self, id: i64, name: &str) -> Result<()> {
         let transaction = self.connection.transaction()?;
-        let changed = transaction.execute("DELETE FROM prompts WHERE name = ?1", [name])?;
+        let changed = transaction.execute(
+            "DELETE FROM prompts WHERE id = ?1 AND name = ?2",
+            params![id, name],
+        )?;
         if changed == 0 {
             return Err(Error::PromptNotFound(name.to_owned()));
         }
@@ -143,15 +162,6 @@ impl Database {
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
-    }
-
-    pub fn prompt_name_by_id(&self, id: i64) -> Result<String> {
-        self.connection
-            .query_row("SELECT name FROM prompts WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
-            .optional()?
-            .ok_or_else(|| Error::PromptNotFound(id.to_string()))
     }
 
     pub fn set_prompt_favorite(&self, name: &str, favorite: bool) -> Result<()> {
@@ -282,7 +292,7 @@ mod tests {
         assert_eq!(original.document.tags.len(), 2);
 
         database
-            .update_prompt("first", &input("renamed", "new", &["updated"]))
+            .update_prompt(&original, &input("renamed", "new", &["updated"]))
             .unwrap();
         assert!(matches!(
             database.get_prompt("first"),
@@ -292,7 +302,7 @@ mod tests {
         assert_eq!(prompt.document.content, "new");
         assert_eq!(prompt.document.tags, vec!["updated"]);
 
-        database.delete_prompt("renamed").unwrap();
+        database.delete_prompt(prompt.id, "renamed").unwrap();
         assert!(database.list_prompt_names().unwrap().is_empty());
     }
 
@@ -301,8 +311,9 @@ mod tests {
         let mut database = Database::in_memory().unwrap();
         database.create_prompt(&input("one", "1", &[])).unwrap();
         database.create_prompt(&input("two", "2", &[])).unwrap();
+        let original = database.get_prompt("one").unwrap();
         assert!(matches!(
-            database.update_prompt("one", &input("two", "changed", &[])),
+            database.update_prompt(&original, &input("two", "changed", &[])),
             Err(Error::PromptAlreadyExists(_))
         ));
         assert_eq!(database.get_prompt("one").unwrap().document.content, "1");
@@ -312,11 +323,31 @@ mod tests {
     fn tracks_usage() {
         let mut database = Database::in_memory().unwrap();
         database.create_prompt(&input("used", "body", &[])).unwrap();
-        database.mark_prompt_used("used").unwrap();
-        database.mark_prompt_used("used").unwrap();
+        let id = database.prompt_id("used").unwrap();
+        database.mark_prompt_used(id, "used").unwrap();
+        database.mark_prompt_used(id, "used").unwrap();
         let prompt = database.get_prompt("used").unwrap();
         assert_eq!(prompt.use_count, 2);
         assert!(prompt.last_used_at.is_some());
+    }
+
+    #[test]
+    fn stale_id_cannot_mark_or_remove_a_replacement() {
+        let mut database = Database::in_memory().unwrap();
+        database.create_prompt(&input("job", "old", &[])).unwrap();
+        let id = database.prompt_id("job").unwrap();
+        database.delete_prompt(id, "job").unwrap();
+        database.create_prompt(&input("job", "new", &[])).unwrap();
+
+        assert!(matches!(
+            database.mark_prompt_used(id, "job"),
+            Err(Error::PromptNotFound(_))
+        ));
+        assert!(matches!(
+            database.delete_prompt(id, "job"),
+            Err(Error::PromptNotFound(_))
+        ));
+        assert_eq!(database.get_prompt("job").unwrap().use_count, 0);
     }
 
     #[test]
@@ -324,7 +355,8 @@ mod tests {
         let mut database = Database::in_memory().unwrap();
         database.create_prompt(&input("one", "1", &[])).unwrap();
         database.create_prompt(&input("two", "2", &[])).unwrap();
-        database.delete_prompt("two").unwrap();
+        let id = database.prompt_id("two").unwrap();
+        database.delete_prompt(id, "two").unwrap();
         database.create_prompt(&input("three", "3", &[])).unwrap();
 
         assert_eq!(database.get_prompt("one").unwrap().id, 1);
@@ -355,9 +387,10 @@ mod tests {
             .create_prompt(&input("versioned", "one", &["first"]))
             .unwrap();
         assert_eq!(database.prompt_history("versioned").unwrap().len(), 1);
+        let original = database.get_prompt("versioned").unwrap();
 
         database
-            .update_prompt("versioned", &input("versioned", "two", &["second"]))
+            .update_prompt(&original, &input("versioned", "two", &["second"]))
             .unwrap();
         let history = database.prompt_history("versioned").unwrap();
         assert_eq!(history.len(), 2);
@@ -367,7 +400,7 @@ mod tests {
         assert_eq!(version.document.tags, vec!["second"]);
 
         database
-            .update_prompt("versioned", &input("versioned", "two", &["second"]))
+            .update_prompt(&original, &input("versioned", "two", &["second"]))
             .unwrap();
         database.set_prompt_favorite("versioned", true).unwrap();
         assert_eq!(database.prompt_history("versioned").unwrap().len(), 2);

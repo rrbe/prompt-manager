@@ -48,7 +48,7 @@ pub fn run(arguments: ExecArgs, database: &mut Database) -> Result<()> {
         .take()
         .expect("exec command stdin is piped")
         .write_all(rendered.content.as_bytes());
-    let usage_result = database.mark_prompt_used(&rendered.name);
+    let usage_result = database.mark_prompt_used(rendered.id, &rendered.name);
     let status = child.wait()?;
 
     if !status.success() {

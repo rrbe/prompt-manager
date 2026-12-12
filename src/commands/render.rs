@@ -13,23 +13,28 @@ use crate::{
 };
 
 pub(super) struct RenderedPrompt {
+    pub id: i64,
     pub name: String,
     pub content: String,
     pub exec: Option<String>,
 }
 
 pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<RenderedPrompt> {
-    let name = if arguments.pick {
-        pick(database)?
-    } else if let Some(id) = arguments.id {
-        database.prompt_name_by_id(id)?
+    let prompt = if let Some(id) = arguments.id {
+        let prompt = database.get_prompt_by_id(id)?;
+        validate_name(&prompt.document.name)?;
+        prompt
     } else {
-        arguments
-            .name
-            .expect("clap requires a prompt name unless --id or --pick is used")
+        let name = if arguments.pick {
+            pick(database)?
+        } else {
+            arguments
+                .name
+                .expect("clap requires a prompt name unless --id or --pick is used")
+        };
+        validate_name(&name)?;
+        database.get_prompt(&name)?
     };
-    validate_name(&name)?;
-    let prompt = database.get_prompt(&name)?;
     let document = prompt.document;
     let content = expand_compositions(
         database,
@@ -74,6 +79,7 @@ pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<R
 
     let rendered = template::render(&content, &values)?;
     Ok(RenderedPrompt {
+        id: prompt.id,
         name: document.name,
         content: rendered,
         exec: document.exec,

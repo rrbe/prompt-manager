@@ -116,9 +116,10 @@ mod tests {
         let history = database.prompt_history("existing").unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].created_at, 2);
-        assert!(!database.get_prompt("existing").unwrap().favorite);
+        let existing = database.get_prompt("existing").unwrap();
+        assert!(!existing.favorite);
 
-        database.delete_prompt("existing").unwrap();
+        database.delete_prompt(existing.id, "existing").unwrap();
         database
             .create_prompt(&PromptDocument {
                 name: "new".into(),
