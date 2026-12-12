@@ -8,6 +8,16 @@ pub(super) struct Diagnostic {
     pub(super) suggestion: Option<String>,
 }
 
+impl Diagnostic {
+    pub(super) fn error(message: String) -> Self {
+        Self {
+            warning: false,
+            message,
+            suggestion: None,
+        }
+    }
+}
+
 pub(super) fn single_brace_diagnostics(content: &str) -> Vec<Diagnostic> {
     template::single_brace_variables(content)
         .into_iter()

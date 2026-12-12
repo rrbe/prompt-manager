@@ -1,3 +1,4 @@
+pub(crate) mod composition;
 pub mod markdown;
 pub mod template;
 

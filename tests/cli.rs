@@ -1878,6 +1878,36 @@ fn lint_reports_cycles_and_conflicts_after_composition() {
 }
 
 #[test]
+fn lint_reports_a_cycle_even_after_a_missing_reference() {
+    let directory = TempDir::new().unwrap();
+    store_lint_prompt(
+        directory.path(),
+        "root",
+        "{{prompt:missing}} {{prompt:root}}",
+    );
+    pm(directory.path())
+        .args(["lint", "root"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains(
+            "Prompt not found: missing (line 1, column 1)",
+        ))
+        .stderr(predicate::str::contains(
+            "prompt composition cycle: root -> root",
+        ))
+        .stderr(predicate::str::contains(
+            "Checked 1 prompt · 2 errors · 0 warnings",
+        ));
+    pm(directory.path())
+        .args(["get", "root"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("Error  prompt not found: missing\n");
+}
+
+#[test]
 fn lint_warnings_succeed_and_check_shared_sources_once() {
     let directory = TempDir::new().unwrap();
     store_lint_prompt(directory.path(), "empty", " \n");

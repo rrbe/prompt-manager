@@ -8,7 +8,7 @@ use crate::{
     cli::PromptArgs,
     db::Database,
     error::{Error, Result},
-    prompt::{template::ParsedTemplate, validate_name},
+    prompt::{composition, template::ParsedTemplate, validate_name},
     stdin,
 };
 
@@ -36,13 +36,9 @@ pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<R
         database.get_prompt(&name)?
     };
     let document = prompt.document;
-    let content = expand_compositions(
-        database,
-        &document.content,
-        &mut vec![document.name.clone()],
-    )?;
-    let template = ParsedTemplate::parse(content);
-    template.validate()?;
+    let template = composition::expand(&document.name, document.content, |name| {
+        database.prompt_content(name)
+    })?;
     let mut values = HashMap::new();
 
     for variable in arguments.variables {
@@ -122,37 +118,6 @@ fn pick(database: &Database) -> Result<String> {
     }
 
     Ok(selection.to_owned())
-}
-
-pub(super) fn expand_compositions(
-    database: &mut Database,
-    content: &str,
-    stack: &mut Vec<String>,
-) -> Result<String> {
-    let compositions = ParsedTemplate::parse(content).compositions;
-    let mut output = String::with_capacity(content.len());
-    let mut cursor = 0;
-
-    for composition in compositions {
-        output.push_str(&content[cursor..composition.start]);
-        if let Some(cycle_start) = stack.iter().position(|name| name == &composition.name) {
-            let mut cycle = stack[cycle_start..].to_vec();
-            cycle.push(composition.name);
-            return Err(Error::Message(format!(
-                "prompt composition cycle: {}",
-                cycle.join(" -> ")
-            )));
-        }
-
-        let prompt = database.get_prompt(&composition.name)?;
-        stack.push(prompt.document.name);
-        let expanded = expand_compositions(database, &prompt.document.content, stack)?;
-        stack.pop();
-        output.push_str(&expanded);
-        cursor = composition.end;
-    }
-    output.push_str(&content[cursor..]);
-    Ok(output)
 }
 
 fn insert_value(values: &mut HashMap<String, String>, key: String, value: String) -> Result<()> {

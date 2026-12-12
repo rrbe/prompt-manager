@@ -69,6 +69,17 @@ impl Database {
         Ok(())
     }
 
+    pub(crate) fn prompt_content(&self, name: &str) -> Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT content FROM prompts WHERE name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn get_prompt(&mut self, name: &str) -> Result<Prompt> {
         let transaction = self.connection.transaction()?;
         let prompt = query_prompt(&transaction, name)?

@@ -14,7 +14,7 @@ struct Placeholder {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub(crate) struct Composition {
+pub(super) struct Composition {
     pub start: usize,
     pub end: usize,
     pub name: String,
@@ -22,7 +22,7 @@ pub(crate) struct Composition {
 
 pub struct ParsedTemplate {
     pub(super) source: String,
-    pub(crate) compositions: Vec<Composition>,
+    pub(super) compositions: Vec<Composition>,
     variables: Vec<Variable>,
     placeholders: Vec<Placeholder>,
     syntax_error: Option<(usize, String)>,
