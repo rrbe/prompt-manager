@@ -20,8 +20,10 @@ impl PromptDocument {
     }
 
     pub(crate) fn normalize_with_line_offset(self, line_offset: usize) -> Result<Self> {
-        let document = self.normalize_metadata()?;
-        template::validate_with_line_offset(&document.content, line_offset)?;
+        let mut document = self.normalize_metadata()?;
+        let template = template::ParsedTemplate::parse(document.content);
+        template.validate_with_line_offset(line_offset)?;
+        document.content = template.source;
         Ok(document)
     }
 

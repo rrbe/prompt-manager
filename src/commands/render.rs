@@ -8,7 +8,7 @@ use crate::{
     cli::PromptArgs,
     db::Database,
     error::{Error, Result},
-    prompt::{template, validate_name},
+    prompt::{template::ParsedTemplate, validate_name},
     stdin,
 };
 
@@ -41,7 +41,8 @@ pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<R
         &document.content,
         &mut vec![document.name.clone()],
     )?;
-    template::validate(&content)?;
+    let template = ParsedTemplate::parse(content);
+    template.validate()?;
     let mut values = HashMap::new();
 
     for variable in arguments.variables {
@@ -52,36 +53,31 @@ pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<R
         let input = io::stdin();
         let output = io::stderr();
         prompt_for_variables(
-            &content,
+            &template,
             &mut values,
             input.lock(),
             output.lock(),
             input.is_terminal(),
         )?;
-    } else {
-        let placeholders = template::placeholders(&content);
-        let needs_input = placeholders
+    } else if !values.contains_key("input")
+        && let Some(input) = template
+            .variables()
             .iter()
-            .any(|placeholder| placeholder.name == "input");
-        if needs_input && !values.contains_key("input") {
-            let has_default = placeholders
-                .iter()
-                .any(|placeholder| placeholder.name == "input" && placeholder.default.is_some());
-            if has_default {
-                if let Some(value) = stdin::read_piped_input_if_available()? {
-                    values.insert("input".into(), value);
-                }
-            } else {
-                values.insert("input".into(), stdin::read_piped_input()?);
+            .find(|variable| variable.name == "input")
+    {
+        if input.default.is_some() {
+            if let Some(value) = stdin::read_piped_input_if_available()? {
+                values.insert("input".into(), value);
             }
+        } else {
+            values.insert("input".into(), stdin::read_piped_input()?);
         }
     }
 
-    let rendered = template::render(&content, &values)?;
     Ok(RenderedPrompt {
         id: prompt.id,
         name: document.name,
-        content: rendered,
+        content: template.render(&values)?,
         exec: document.exec,
     })
 }
@@ -133,7 +129,7 @@ pub(super) fn expand_compositions(
     content: &str,
     stack: &mut Vec<String>,
 ) -> Result<String> {
-    let compositions = template::compositions(content);
+    let compositions = ParsedTemplate::parse(content).compositions;
     let mut output = String::with_capacity(content.len());
     let mut cursor = 0;
 
@@ -167,20 +163,18 @@ fn insert_value(values: &mut HashMap<String, String>, key: String, value: String
 }
 
 fn prompt_for_variables(
-    content: &str,
+    template: &ParsedTemplate,
     values: &mut HashMap<String, String>,
     mut input: impl BufRead,
     mut output: impl Write,
     eof_finishes_value: bool,
 ) -> Result<()> {
-    let placeholders = template::placeholders(content);
-    let mut names = Vec::new();
-    for placeholder in &placeholders {
-        if !values.contains_key(&placeholder.name) && !names.contains(&placeholder.name) {
-            names.push(placeholder.name.clone());
-        }
-    }
-
+    let names: Vec<_> = template
+        .variables()
+        .iter()
+        .map(|variable| &variable.name)
+        .filter(|name| !values.contains_key(*name))
+        .collect();
     let total = names.len();
     for (index, name) in names.into_iter().enumerate() {
         writeln!(output, "[{}/{}] {name}", index + 1, total)?;
@@ -206,7 +200,7 @@ fn prompt_for_variables(
             }
             value.push_str(&line);
         }
-        values.insert(name, value.trim().to_owned());
+        values.insert(name.clone(), value.trim().to_owned());
     }
 
     Ok(())
@@ -228,7 +222,9 @@ mod tests {
         let mut output = Vec::new();
 
         prompt_for_variables(
-            "{{provided}} {{defaulted}} {{defaulted=fallback}} {{first}} {{second}} {{first}}",
+            &ParsedTemplate::parse(
+                "{{provided}} {{defaulted}} {{defaulted=fallback}} {{first}} {{second}} {{first}}",
+            ),
             &mut values,
             &b"custom\nEOF\none\nEOF\ntwo\nlines\nEOF\n"[..],
             &mut output,
@@ -251,7 +247,7 @@ mod tests {
         let mut values = HashMap::new();
 
         prompt_for_variables(
-            "{{value}}",
+            &ParsedTemplate::parse("{{value}}"),
             &mut values,
             &b"\n  first line\nsecond line  \n\nEOF\n"[..],
             Vec::new(),
@@ -265,7 +261,7 @@ mod tests {
     #[test]
     fn reports_incomplete_interactive_input() {
         let error = prompt_for_variables(
-            "{{value}}",
+            &ParsedTemplate::parse("{{value}}"),
             &mut HashMap::new(),
             &b"unfinished\n"[..],
             Vec::new(),
@@ -284,7 +280,7 @@ mod tests {
         let mut values = HashMap::new();
 
         prompt_for_variables(
-            "{{value}}",
+            &ParsedTemplate::parse("{{value}}"),
             &mut values,
             &b"first line\nsecond line\n"[..],
             Vec::new(),

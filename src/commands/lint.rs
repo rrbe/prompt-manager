@@ -42,7 +42,7 @@ pub fn run(arguments: LintArgs, database: &mut Database) -> Result<()> {
             Ok(content) => {
                 // Source syntax was checked separately; expanded positions refer to the combined body.
                 if content != prompt.document.content
-                    && let Err(error) = template::validate(&content)
+                    && let Err(error) = template::ParsedTemplate::parse(content).validate()
                 {
                     report(
                         &mut diagnostics,
@@ -82,15 +82,16 @@ fn inspect(
         return Ok(());
     }
     let prompt = database.get_prompt(name)?;
-    if let Err(error) = template::validate(&prompt.document.content) {
+    let parsed = template::ParsedTemplate::parse(prompt.document.content);
+    if let Err(error) = parsed.validate() {
         report(diagnostics, name, false, error.to_string(), None);
         *errors += 1;
     }
-    if prompt.document.content.trim().is_empty() {
+    if parsed.source().trim().is_empty() {
         report(diagnostics, name, true, "Content is empty".into(), None);
         *warnings += 1;
     }
-    let issues = single_brace_diagnostics(&prompt.document.content);
+    let issues = single_brace_diagnostics(parsed.source());
     *warnings += issues.len();
     if !issues.is_empty() {
         diagnostics
@@ -98,9 +99,9 @@ fn inspect(
             .or_default()
             .extend(issues);
     }
-    for reference in template::compositions(&prompt.document.content) {
+    for reference in &parsed.compositions {
         if !database.prompt_exists(&reference.name)? {
-            let location = template::location(&prompt.document.content, reference.start, 0);
+            let location = template::location(parsed.source(), reference.start, 0);
             report(
                 diagnostics,
                 name,
