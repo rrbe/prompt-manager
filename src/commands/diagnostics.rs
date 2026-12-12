@@ -2,13 +2,6 @@ use anstyle::{AnsiColor, Style};
 
 use crate::prompt::template;
 
-pub(super) fn location(content: &str, start: usize) -> String {
-    let prefix = &content[..start];
-    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
-    let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
-    format!("line {line}, column {column}")
-}
-
 pub(super) struct Diagnostic {
     pub(super) warning: bool,
     pub(super) message: String,
@@ -16,17 +9,15 @@ pub(super) struct Diagnostic {
 }
 
 pub(super) fn single_brace_diagnostics(content: &str) -> Vec<Diagnostic> {
-    let mut cursor = 0;
     template::single_brace_variables(content)
         .into_iter()
-        .map(|expression| {
-            let start = cursor + content[cursor..].find(expression).unwrap();
-            cursor = start + expression.len();
-            Diagnostic {
-                warning: true,
-                message: format!("Single-brace variable at {}", location(content, start)),
-                suggestion: Some(format!("{expression}  →  {{{expression}}}")),
-            }
+        .map(|(start, expression)| Diagnostic {
+            warning: true,
+            message: format!(
+                "Single-brace variable at {}",
+                template::location(content, start, 0)
+            ),
+            suggestion: Some(format!("{expression}  →  {{{expression}}}")),
         })
         .collect()
 }

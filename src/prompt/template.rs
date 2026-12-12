@@ -136,7 +136,7 @@ pub fn placeholders(template: &str) -> Vec<Placeholder> {
         .collect()
 }
 
-pub fn single_brace_variables(template: &str) -> Vec<&str> {
+pub fn single_brace_variables(template: &str) -> Vec<(usize, &str)> {
     let mut result = Vec::new();
     let mut cursor = 0;
     while let Some(relative_open) = template[cursor..].find('{') {
@@ -158,7 +158,7 @@ pub fn single_brace_variables(template: &str) -> Vec<&str> {
             continue;
         }
         if variable_expression(candidate.trim()).is_some() {
-            result.push(&template[open..=close]);
+            result.push((open, &template[open..=close]));
         }
         cursor = close + 1;
     }
@@ -246,7 +246,7 @@ fn composition_name(candidate: &str) -> Option<&str> {
         .filter(|name| super::validate_name(name).is_ok())
 }
 
-fn syntax_error(template: &str, position: usize, line_offset: usize, message: &str) -> Error {
+pub(crate) fn location(template: &str, position: usize, line_offset: usize) -> String {
     let prefix = &template[..position];
     let line = line_offset + prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
     let column = prefix
@@ -255,9 +255,12 @@ fn syntax_error(template: &str, position: usize, line_offset: usize, message: &s
         .chars()
         .count()
         + 1;
-    Error::Message(format!(
-        "invalid template syntax at line {line}, column {column}: {message}"
-    ))
+    format!("line {line}, column {column}")
+}
+
+fn syntax_error(template: &str, position: usize, line_offset: usize, message: &str) -> Error {
+    let location = location(template, position, line_offset);
+    Error::Message(format!("invalid template syntax at {location}: {message}"))
 }
 
 #[cfg(test)]
@@ -397,7 +400,7 @@ mod tests {
             single_brace_variables(
                 "中文 { project=ezze-server } { image } {{ env=dev }} {{value={literal}}} {\"outer\": {\"key\": true}} { not a variable }"
             ),
-            vec!["{ project=ezze-server }", "{ image }"]
+            vec![(7, "{ project=ezze-server }"), (31, "{ image }")]
         );
     }
 

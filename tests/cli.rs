@@ -293,6 +293,23 @@ fn add_and_edit_accept_double_brace_variables_and_json_without_warnings() {
 }
 
 #[test]
+fn single_brace_warning_uses_the_actual_occurrence_after_a_placeholder() {
+    let directory = TempDir::new().unwrap();
+    let warning = "Single-brace variable at line 2, column 4";
+    pm(directory.path())
+        .args(["add", "mixed", "--no-edit"])
+        .write_stdin("{{input}}\n中文 {input}")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(warning));
+    pm(directory.path())
+        .args(["lint", "mixed"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(warning));
+}
+
+#[test]
 fn renders_piped_input_and_explicit_variables_with_clean_stdout() {
     let directory = TempDir::new().unwrap();
     import_prompt(

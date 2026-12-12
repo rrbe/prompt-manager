@@ -1,4 +1,4 @@
-use super::diagnostics::{Diagnostic, location, print_group, single_brace_diagnostics};
+use super::diagnostics::{Diagnostic, print_group, single_brace_diagnostics};
 use std::collections::{BTreeMap, HashSet};
 
 use anstyle::{AnsiColor, Style};
@@ -100,7 +100,7 @@ fn inspect(
     }
     for reference in template::compositions(&prompt.document.content) {
         if !database.prompt_exists(&reference.name)? {
-            let location = location(&prompt.document.content, reference.start);
+            let location = template::location(&prompt.document.content, reference.start, 0);
             report(
                 diagnostics,
                 name,
