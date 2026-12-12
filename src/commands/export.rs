@@ -9,7 +9,7 @@ use crate::{
     prompt::{markdown, validate_name},
 };
 
-use super::{output::write_stdout, prompt_to_document};
+use super::output::write_stdout;
 
 pub fn run(arguments: ExportArgs, database: &mut Database) -> Result<()> {
     if arguments.all {
@@ -22,7 +22,7 @@ pub fn run(arguments: ExportArgs, database: &mut Database) -> Result<()> {
         .ok_or_else(|| Error::Message("prompt name is not valid UTF-8".into()))?;
     validate_name(name)?;
     let prompt = database.get_prompt(name)?;
-    let markdown = markdown::export(&prompt_to_document(prompt))?;
+    let markdown = markdown::export(&prompt.document)?;
     write_stdout(&markdown)
 }
 
@@ -31,7 +31,7 @@ fn export_all(arguments: ExportArgs, database: &mut Database) -> Result<()> {
     let names = database.list_prompt_names()?;
     for name in names {
         let prompt = database.get_prompt(&name)?;
-        let markdown = markdown::export(&prompt_to_document(prompt))?;
+        let markdown = markdown::export(&prompt.document)?;
         let destination = arguments.target.join(format!("{name}.md"));
         let directory = destination
             .parent()

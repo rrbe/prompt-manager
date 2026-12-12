@@ -129,6 +129,6 @@ mod tests {
             })
             .unwrap();
         assert_eq!(database.get_prompt("new").unwrap().id, 2);
-        assert_eq!(database.get_prompt("new").unwrap().exec, None);
+        assert_eq!(database.get_prompt("new").unwrap().document.exec, None);
     }
 }

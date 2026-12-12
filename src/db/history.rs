@@ -1,8 +1,8 @@
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 
 use crate::error::{Error, Result};
 
-use super::Database;
+use super::{Database, prompts::read_document};
 use crate::prompt::PromptDocument;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -15,17 +15,13 @@ pub struct PromptVersionSummary {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PromptVersion {
     pub version: i64,
-    pub name: String,
-    pub description: Option<String>,
-    pub content: String,
-    pub tags: Vec<String>,
-    pub exec: Option<String>,
+    pub document: PromptDocument,
     pub created_at: i64,
 }
 
 impl Database {
     pub fn prompt_history(&self, name: &str) -> Result<Vec<PromptVersionSummary>> {
-        let prompt_id = current_prompt_id(self, name)?;
+        let prompt_id = self.prompt_id(name)?;
         let mut statement = self.connection.prepare(
             "SELECT version, name, created_at\n\
              FROM prompt_versions\n\
@@ -44,29 +40,17 @@ impl Database {
     }
 
     pub fn prompt_version(&self, name: &str, version: i64) -> Result<PromptVersion> {
-        let prompt_id = current_prompt_id(self, name)?;
-        let row = self
-            .connection
-            .query_row(
-                "SELECT id, version, name, description, content, exec, created_at\n\
-                 FROM prompt_versions\n\
-                 WHERE prompt_id = ?1 AND version = ?2",
-                params![prompt_id, version],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                        row.get::<_, String>(4)?,
-                        row.get::<_, Option<String>>(5)?,
-                        row.get::<_, i64>(6)?,
-                    ))
-                },
-            )
-            .optional()?
+        let prompt_id = self.prompt_id(name)?;
+        let mut versions = self.connection.prepare(
+            "SELECT id, version, name, description, content, exec, created_at\n\
+             FROM prompt_versions\n\
+             WHERE prompt_id = ?1 AND version = ?2",
+        )?;
+        let mut rows = versions.query(params![prompt_id, version])?;
+        let row = rows
+            .next()?
             .ok_or_else(|| Error::Message(format!("prompt version not found: {name}@{version}")))?;
-        let (id, version, name, description, content, exec, created_at) = row;
+        let id: i64 = row.get("id")?;
         let mut statement = self.connection.prepare(
             "SELECT tag FROM prompt_version_tags\n\
              WHERE prompt_version_id = ?1 ORDER BY tag",
@@ -76,13 +60,9 @@ impl Database {
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(PromptVersion {
-            version,
-            name,
-            description,
-            content,
-            tags,
-            exec,
-            created_at,
+            version: row.get("version")?,
+            document: read_document(row, tags)?,
+            created_at: row.get("created_at")?,
         })
     }
 }
@@ -121,14 +101,4 @@ pub(super) fn record_version(
         )?;
     }
     Ok(())
-}
-
-fn current_prompt_id(database: &Database, name: &str) -> Result<i64> {
-    database
-        .connection
-        .query_row("SELECT id FROM prompts WHERE name = ?1", [name], |row| {
-            row.get(0)
-        })
-        .optional()?
-        .ok_or_else(|| Error::PromptNotFound(name.to_owned()))
 }

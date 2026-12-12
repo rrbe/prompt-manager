@@ -34,11 +34,14 @@ pub fn run(arguments: LintArgs, database: &mut Database) -> Result<()> {
     }
     for name in &names {
         let prompt = database.get_prompt(name)?;
-        match super::render::expand_compositions(database, &prompt.content, &mut vec![name.clone()])
-        {
+        match super::render::expand_compositions(
+            database,
+            &prompt.document.content,
+            &mut vec![name.clone()],
+        ) {
             Ok(content) => {
                 // Source syntax was checked separately; expanded positions refer to the combined body.
-                if content != prompt.content
+                if content != prompt.document.content
                     && let Err(error) = template::validate(&content)
                 {
                     report(
@@ -79,15 +82,15 @@ fn inspect(
         return Ok(());
     }
     let prompt = database.get_prompt(name)?;
-    if let Err(error) = template::validate(&prompt.content) {
+    if let Err(error) = template::validate(&prompt.document.content) {
         report(diagnostics, name, false, error.to_string(), None);
         *errors += 1;
     }
-    if prompt.content.trim().is_empty() {
+    if prompt.document.content.trim().is_empty() {
         report(diagnostics, name, true, "Content is empty".into(), None);
         *warnings += 1;
     }
-    let issues = single_brace_diagnostics(&prompt.content);
+    let issues = single_brace_diagnostics(&prompt.document.content);
     *warnings += issues.len();
     if !issues.is_empty() {
         diagnostics
@@ -95,9 +98,9 @@ fn inspect(
             .or_default()
             .extend(issues);
     }
-    for reference in template::compositions(&prompt.content) {
+    for reference in template::compositions(&prompt.document.content) {
         if !database.prompt_exists(&reference.name)? {
-            let location = location(&prompt.content, reference.start);
+            let location = location(&prompt.document.content, reference.start);
             report(
                 diagnostics,
                 name,

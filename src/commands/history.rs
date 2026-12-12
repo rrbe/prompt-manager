@@ -3,9 +3,9 @@ use similar::TextDiff;
 
 use crate::{
     cli::{HistoryArgs, HistoryCommand, HistoryDiffArgs},
-    db::{Database, PromptVersion},
+    db::Database,
     error::Result,
-    prompt::{PromptDocument, markdown, validate_name},
+    prompt::{markdown, validate_name},
 };
 
 use super::output::{
@@ -54,8 +54,8 @@ fn list_versions(name: &str, database: &Database) -> Result<()> {
 fn diff_versions(name: &str, arguments: HistoryDiffArgs, database: &Database) -> Result<()> {
     let old = database.prompt_version(name, arguments.old)?;
     let new = database.prompt_version(name, arguments.new)?;
-    let old_markdown = markdown::export(&document(old))?;
-    let new_markdown = markdown::export(&document(new))?;
+    let old_markdown = markdown::export(&old.document)?;
+    let new_markdown = markdown::export(&new.document)?;
     let output = TextDiff::from_lines(&old_markdown, &new_markdown)
         .unified_diff()
         .header(
@@ -92,16 +92,6 @@ fn colorize_diff(diff: &str, colors_enabled: bool) -> String {
             format!("{}{newline}", style_text(content, style, true))
         })
         .collect()
-}
-
-fn document(version: PromptVersion) -> PromptDocument {
-    PromptDocument {
-        name: version.name,
-        description: version.description,
-        tags: version.tags,
-        exec: version.exec,
-        content: version.content,
-    }
 }
 
 #[cfg(test)]

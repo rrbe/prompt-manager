@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::{
     error::{Error, Result},
@@ -10,11 +10,7 @@ use super::{Database, history, now_timestamp, tags};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Prompt {
     pub id: i64,
-    pub name: String,
-    pub description: Option<String>,
-    pub content: String,
-    pub tags: Vec<String>,
-    pub exec: Option<String>,
+    pub document: PromptDocument,
     pub created_at: i64,
     pub updated_at: i64,
     pub last_used_at: Option<i64>,
@@ -39,6 +35,10 @@ pub struct PromptListEntry {
 impl Database {
     pub fn prompt_exists(&self, name: &str) -> Result<bool> {
         Ok(prompt_id(&self.connection, name)?.is_some())
+    }
+
+    pub fn prompt_id(&self, name: &str) -> Result<i64> {
+        prompt_id(&self.connection, name)?.ok_or_else(|| Error::PromptNotFound(name.to_owned()))
     }
 
     pub fn create_prompt(&mut self, input: &PromptDocument) -> Result<()> {
@@ -100,12 +100,7 @@ impl Database {
             return Err(Error::PromptAlreadyExists(input.name.clone()));
         }
 
-        if current.name == input.name
-            && current.description == input.description
-            && current.content == input.content
-            && current.tags == input.tags
-            && current.exec == input.exec
-        {
+        if current.document == *input {
             transaction.commit()?;
             return Ok(());
         }
@@ -233,56 +228,34 @@ fn prompt_id(connection: &Connection, name: &str) -> Result<Option<i64>> {
 }
 
 fn query_prompt(transaction: &Transaction<'_>, name: &str) -> Result<Option<Prompt>> {
-    let row = transaction
-        .query_row(
-            "SELECT id, name, description, content, exec, created_at, updated_at, last_used_at, use_count, favorite\n\
-             FROM prompts WHERE name = ?1",
-            [name],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, i64>(5)?,
-                    row.get::<_, i64>(6)?,
-                    row.get::<_, Option<i64>>(7)?,
-                    row.get::<_, i64>(8)?,
-                    row.get::<_, bool>(9)?,
-                ))
-            },
-        )
-        .optional()?;
-
-    let Some((
-        id,
-        name,
-        description,
-        content,
-        exec,
-        created_at,
-        updated_at,
-        last_used_at,
-        use_count,
-        favorite,
-    )) = row
-    else {
+    let mut statement = transaction.prepare(
+        "SELECT id, name, description, content, exec, created_at, updated_at, last_used_at, use_count, favorite\n\
+         FROM prompts WHERE name = ?1",
+    )?;
+    let mut rows = statement.query([name])?;
+    let Some(row) = rows.next()? else {
         return Ok(None);
     };
+    let id = row.get("id")?;
     Ok(Some(Prompt {
         id,
-        name,
-        description,
-        content,
-        tags: tags::get(transaction, id)?,
-        exec,
-        created_at,
-        updated_at,
-        last_used_at,
-        use_count,
-        favorite,
+        document: read_document(row, tags::get(transaction, id)?)?,
+        created_at: row.get("created_at")?,
+        updated_at: row.get("updated_at")?,
+        last_used_at: row.get("last_used_at")?,
+        use_count: row.get("use_count")?,
+        favorite: row.get("favorite")?,
     }))
+}
+
+pub(super) fn read_document(row: &Row<'_>, tags: Vec<String>) -> Result<PromptDocument> {
+    Ok(PromptDocument {
+        name: row.get("name")?,
+        description: row.get("description")?,
+        content: row.get("content")?,
+        exec: row.get("exec")?,
+        tags,
+    })
 }
 
 #[cfg(test)]
@@ -305,7 +278,8 @@ mod tests {
         database
             .create_prompt(&input("first", "old", &["coding", "review"]))
             .unwrap();
-        assert_eq!(database.get_prompt("first").unwrap().tags.len(), 2);
+        let original = database.get_prompt("first").unwrap();
+        assert_eq!(original.document.tags.len(), 2);
 
         database
             .update_prompt("first", &input("renamed", "new", &["updated"]))
@@ -315,8 +289,8 @@ mod tests {
             Err(Error::PromptNotFound(_))
         ));
         let prompt = database.get_prompt("renamed").unwrap();
-        assert_eq!(prompt.content, "new");
-        assert_eq!(prompt.tags, vec!["updated"]);
+        assert_eq!(prompt.document.content, "new");
+        assert_eq!(prompt.document.tags, vec!["updated"]);
 
         database.delete_prompt("renamed").unwrap();
         assert!(database.list_prompt_names().unwrap().is_empty());
@@ -331,7 +305,7 @@ mod tests {
             database.update_prompt("one", &input("two", "changed", &[])),
             Err(Error::PromptAlreadyExists(_))
         ));
-        assert_eq!(database.get_prompt("one").unwrap().content, "1");
+        assert_eq!(database.get_prompt("one").unwrap().document.content, "1");
     }
 
     #[test]
@@ -389,8 +363,8 @@ mod tests {
         assert_eq!(history.len(), 2);
         assert_eq!(history[0].version, 2);
         let version = database.prompt_version("versioned", 2).unwrap();
-        assert_eq!(version.content, "two");
-        assert_eq!(version.tags, vec!["second"]);
+        assert_eq!(version.document.content, "two");
+        assert_eq!(version.document.tags, vec!["second"]);
 
         database
             .update_prompt("versioned", &input("versioned", "two", &["second"]))

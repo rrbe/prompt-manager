@@ -18,9 +18,8 @@ mod update;
 
 use crate::{
     cli::{Command, CompletionsArgs, UpdateArgs},
-    db::{Database, Prompt},
+    db::Database,
     error::Result,
-    prompt::PromptDocument,
 };
 
 pub fn completions(arguments: CompletionsArgs) -> Result<()> {
@@ -56,15 +55,5 @@ fn warn_single_brace_variables(name: &str, content: &str) {
     if !issues.is_empty() {
         anstream::eprintln!();
         diagnostics::print_group(name, &issues);
-    }
-}
-
-fn prompt_to_document(prompt: Prompt) -> PromptDocument {
-    PromptDocument {
-        name: prompt.name,
-        description: prompt.description,
-        tags: prompt.tags,
-        exec: prompt.exec,
-        content: prompt.content,
     }
 }

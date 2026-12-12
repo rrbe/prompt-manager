@@ -30,7 +30,12 @@ pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<R
     };
     validate_name(&name)?;
     let prompt = database.get_prompt(&name)?;
-    let content = expand_compositions(database, &prompt.content, &mut vec![prompt.name.clone()])?;
+    let document = prompt.document;
+    let content = expand_compositions(
+        database,
+        &document.content,
+        &mut vec![document.name.clone()],
+    )?;
     template::validate(&content)?;
     let mut values = HashMap::new();
 
@@ -69,9 +74,9 @@ pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<R
 
     let rendered = template::render(&content, &values)?;
     Ok(RenderedPrompt {
-        name: prompt.name,
+        name: document.name,
         content: rendered,
-        exec: prompt.exec,
+        exec: document.exec,
     })
 }
 
@@ -138,8 +143,8 @@ pub(super) fn expand_compositions(
         }
 
         let prompt = database.get_prompt(&composition.name)?;
-        stack.push(prompt.name);
-        let expanded = expand_compositions(database, &prompt.content, stack)?;
+        stack.push(prompt.document.name);
+        let expanded = expand_compositions(database, &prompt.document.content, stack)?;
         stack.pop();
         output.push_str(&expanded);
         cursor = composition.end;
