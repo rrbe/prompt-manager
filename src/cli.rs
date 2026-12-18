@@ -93,7 +93,7 @@ pub struct LintArgs {
 pub struct AddArgs {
     pub name: String,
 
-    /// Save without opening the editor.
+    /// Save stdin without opening the editor. Requires at least one non-whitespace character.
     #[arg(long)]
     pub no_edit: bool,
 }

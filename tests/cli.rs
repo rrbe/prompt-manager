@@ -169,7 +169,7 @@ fn add_no_edit_saves_stdin_without_opening_the_editor() {
 
 #[cfg(unix)]
 #[test]
-fn add_skips_empty_or_whitespace_only_bodies() {
+fn add_skips_empty_or_whitespace_only_bodies_from_the_editor() {
     use std::os::unix::fs::PermissionsExt;
 
     let directory = TempDir::new().unwrap();
@@ -177,28 +177,54 @@ fn add_skips_empty_or_whitespace_only_bodies() {
     fs::write(&editor, "#!/bin/sh\nexit 0\n").unwrap();
     fs::set_permissions(&editor, fs::Permissions::from_mode(0o700)).unwrap();
 
-    for no_edit in [false, true] {
-        for body in ["", " \t\n\n"] {
-            let mut command = pm(directory.path());
-            command.env("VISUAL", &editor).args(["add", "empty"]);
-            if no_edit {
-                command.arg("--no-edit");
-            }
-            command
-                .write_stdin(body)
-                .assert()
-                .success()
-                .stdout("")
-                .stderr("\nempty\n  Warning  Prompt was not created: content is empty.\n\n");
+    for body in ["", " \t\n\n"] {
+        pm(directory.path())
+            .env("VISUAL", &editor)
+            .args(["add", "empty"])
+            .write_stdin(body)
+            .assert()
+            .success()
+            .stdout("")
+            .stderr("\nempty\n  Warning  Prompt was not created: content is empty.\n\n");
 
-            pm(directory.path())
-                .args(["get", "empty"])
-                .assert()
-                .failure()
-                .stdout("")
-                .stderr(predicate::str::contains("prompt not found: empty"));
-        }
+        pm(directory.path())
+            .args(["get", "empty"])
+            .assert()
+            .failure()
+            .stdout("")
+            .stderr(predicate::str::contains("prompt not found: empty"));
     }
+}
+
+#[test]
+fn add_no_edit_rejects_empty_or_whitespace_only_input() {
+    let directory = TempDir::new().unwrap();
+    for body in ["", " \t\n\n"] {
+        pm(directory.path())
+            .env("NO_COLOR", "1")
+            .args(["add", "empty", "--no-edit"])
+            .write_stdin(body)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr("Error  prompt content is empty\n");
+    }
+
+    pm(directory.path())
+        .env_remove("NO_COLOR")
+        .env("CLICOLOR_FORCE", "1")
+        .args(["add", "empty", "--no-edit"])
+        .write_stdin("")
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains("\u{1b}[1m\u{1b}[31mError"));
+
+    pm(directory.path())
+        .args(["list", "--quiet"])
+        .assert()
+        .success()
+        .stdout("");
 }
 
 #[test]

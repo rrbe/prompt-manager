@@ -29,6 +29,9 @@ pub fn run(arguments: AddArgs, database: &mut Database) -> Result<()> {
         editor::edit_until_valid(&initial, markdown::parse_editor)?
     };
     if document.content.trim().is_empty() {
+        if arguments.no_edit {
+            return Err(Error::Message("prompt content is empty".into()));
+        }
         anstream::eprintln!();
         super::diagnostics::print_group(
             &document.name,
