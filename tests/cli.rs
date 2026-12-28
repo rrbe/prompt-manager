@@ -638,6 +638,53 @@ fn exec_requires_a_configured_command_and_reports_start_failures() {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+fn terminal_command(data_home: &Path, shell_command: &str) -> Command {
+    let mut command = Command::new("script");
+    command
+        .env("XDG_DATA_HOME", data_home)
+        .env("PM_BIN", assert_cmd::cargo::cargo_bin!("pm"))
+        .env("TERM", "xterm")
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .timeout(std::time::Duration::from_secs(10));
+    #[cfg(target_os = "macos")]
+    command.args(["-q", "/dev/null", "sh", "-c", shell_command]);
+    #[cfg(target_os = "linux")]
+    command.args(["-qec", shell_command, "/dev/null"]);
+    command
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn exec_shows_progress_for_piped_input_until_visible_output() {
+    let directory = TempDir::new().unwrap();
+    import_prompt(
+        directory.path(),
+        "slow.md",
+        "---\nname: slow\nexec: sh -c 'printf hidden >&2; sleep 0.6; cat'\n---\n\n{{input}}",
+    );
+    let result = terminal_command(
+        directory.path(),
+        r#"printf payload | "$PM_BIN" exec slow --silent"#,
+    )
+    .assert()
+    .success();
+    let text = String::from_utf8_lossy(&result.get_output().stdout);
+    assert!(!text.contains("hidden"), "{text:?}");
+    let (before, _) = text.split_once("payload").unwrap();
+    assert!(before.contains("Running sh... "), "{text:?}");
+    assert!(before.ends_with('\r'), "{text:?}");
+
+    pm(directory.path())
+        .args(["exec", "slow", "--silent"])
+        .write_stdin("payload")
+        .assert()
+        .success()
+        .stdout("payload")
+        .stderr("");
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn interactive_terminal_confirms_input_and_clears_progress_before_output() {
     let directory = TempDir::new().unwrap();
@@ -649,32 +696,9 @@ fn interactive_terminal_confirms_input_and_clears_progress_before_output() {
 
     // script sends terminal EOF when its stdin closes.
     for (action, color) in [("get", false), ("exec", true)] {
-        let mut command = Command::new("script");
-        command
-            .env("XDG_DATA_HOME", directory.path())
-            .env("TERM", "xterm")
-            .env_remove("NO_COLOR")
-            .env_remove("CLICOLOR_FORCE")
-            .env(if color { "CLICOLOR_FORCE" } else { "NO_COLOR" }, "1")
-            .timeout(std::time::Duration::from_secs(10));
-        #[cfg(target_os = "macos")]
-        command.args([
-            "-q",
-            "/dev/null",
-            assert_cmd::cargo::cargo_bin!("pm").to_str().unwrap(),
-            action,
-            "wait",
-            "-i",
-        ]);
-        #[cfg(target_os = "linux")]
-        command
-            .env("PM_BIN", assert_cmd::cargo::cargo_bin!("pm"))
-            .args([
-                "-qec",
-                &format!(r#""$PM_BIN" {action} wait -i"#),
-                "/dev/null",
-            ]);
-
+        let mut command =
+            terminal_command(directory.path(), &format!(r#""$PM_BIN" {action} wait -i"#));
+        command.env(if color { "CLICOLOR_FORCE" } else { "NO_COLOR" }, "1");
         let result = command.assert().success();
         let text = String::from_utf8_lossy(&result.get_output().stdout);
         if color {

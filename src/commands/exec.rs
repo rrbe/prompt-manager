@@ -18,7 +18,7 @@ use super::{
 
 pub fn run(arguments: ExecArgs, database: &mut Database) -> Result<()> {
     let show_progress =
-        arguments.prompt.interactive && io::stdin().is_terminal() && progress::enabled();
+        progress::enabled() && (io::stdin().is_terminal() || io::stdout().is_terminal());
     let rendered = render::render(arguments.prompt, database)?;
     let command = rendered
         .exec

@@ -138,7 +138,7 @@ pm get system-check -i
 pm get system-check -i -v time=1h | codex exec -
 ```
 
-In a terminal, `-i` confirms the character count after trimming each value. If `pm exec -i` waits 300 ms for visible output, it shows elapsed time on stderr until the command prints or exits. To detect output, `pm` reads the command’s output through pipes, which can affect the command’s colors and buffering.
+In a terminal, `-i` confirms the character count after trimming each value. `pm exec` shows elapsed time after 300 ms until the first visible output or exit, including with piped input and `--silent`. This requires a terminal on stderr and either stdin or stdout. To detect output, `pm` reads the command’s output through pipes, which can affect the command’s colors and buffering.
 
 Prompts can also reference other prompts:
 
