@@ -11,6 +11,7 @@ mod import;
 mod lint;
 mod list;
 mod output;
+mod progress;
 mod remove;
 mod render;
 mod search;

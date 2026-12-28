@@ -1,9 +1,7 @@
 use std::{
     io::{self, IsTerminal, Read, Seek, Write},
     process::{Command, Stdio},
-    sync::{Mutex, mpsc},
     thread,
-    time::{Duration, Instant},
 };
 
 use crate::{
@@ -13,13 +11,14 @@ use crate::{
     prompt::parse_exec_command,
 };
 
-use super::render;
+use super::{
+    progress::{self, Progress},
+    render,
+};
 
 pub fn run(arguments: ExecArgs, database: &mut Database) -> Result<()> {
-    let show_progress = arguments.prompt.interactive
-        && io::stdin().is_terminal()
-        && io::stderr().is_terminal()
-        && std::env::var("TERM").as_deref() != Ok("dumb");
+    let show_progress =
+        arguments.prompt.interactive && io::stdin().is_terminal() && progress::enabled();
     let rendered = render::render(arguments.prompt, database)?;
     let command = rendered
         .exec
@@ -101,17 +100,8 @@ fn with_progress<T>(
         .and_then(|name| name.to_str())
         .unwrap_or(program);
     let name: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
-    let (done, receiver) = mpsc::channel();
-    let spinner = thread::spawn(move || animate(&name, receiver, io::stderr()));
-    let running = Mutex::new(Some((done, spinner)));
-    let stop = || {
-        let mut running = running.lock().unwrap();
-        if let Some((done, spinner)) = running.take() {
-            drop(done);
-            spinner.join().unwrap()?;
-        }
-        Ok(())
-    };
+    let progress = Progress::start(format!("Running {name}"));
+    let stop = || progress.stop();
     thread::scope(|scope| {
         let out = scope.spawn(|| forward(stdout, io::stdout(), stop));
         let err = stderr.map(|stream| scope.spawn(move || forward(stream, io::stderr(), stop)));
@@ -144,28 +134,4 @@ fn forward(
         output.write_all(&buffer[..size])?;
         output.flush()?;
     }
-}
-
-fn animate(program: &str, done: mpsc::Receiver<()>, mut output: impl Write) -> io::Result<()> {
-    let started = Instant::now();
-    let mut delay = Duration::from_millis(300);
-    let mut width = 0;
-    for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".chars().cycle() {
-        if done.recv_timeout(delay) != Err(mpsc::RecvTimeoutError::Timeout) {
-            break;
-        }
-        let line = format!(
-            "{frame} Running {program}... {:.1}s",
-            started.elapsed().as_secs_f32()
-        );
-        width = line.chars().count();
-        write!(output, "\r{line}")?;
-        output.flush()?;
-        delay = Duration::from_millis(100);
-    }
-    if width > 0 {
-        write!(output, "\r{:width$}\r", "")?;
-        output.flush()?;
-    }
-    Ok(())
 }
