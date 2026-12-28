@@ -2,6 +2,7 @@ use std::io::Write;
 
 use self_update::backends::github;
 
+use super::progress;
 use crate::{
     cli::UpdateArgs,
     error::{Error, Result},
@@ -12,8 +13,7 @@ const REPO_OWNER: &str = "rrbe";
 const REPO_NAME: &str = "prompt-manager";
 
 pub fn run(arguments: UpdateArgs) -> Result<()> {
-    let stderr = anstream::stderr();
-    run_with(arguments, &GitHubUpdater, &mut stderr.lock(), true)
+    run_with(arguments, &GitHubUpdater, &mut anstream::stderr(), true)
 }
 
 trait Updater {
@@ -104,7 +104,8 @@ fn run_with(
     output: &mut impl Write,
     colors_enabled: bool,
 ) -> Result<()> {
-    let Some(version) = updater.available_version()? else {
+    let available = progress::run("Checking for updates", || updater.available_version())?;
+    let Some(version) = available else {
         let status = super::output::style_text(
             "is up to date",
             anstyle::AnsiColor::Green.on_default(),
@@ -124,7 +125,9 @@ fn run_with(
         return Ok(());
     }
 
-    let installed_version = updater.install(&version)?;
+    let installed_version = progress::run(format!("Installing pm {version}"), || {
+        updater.install(&version)
+    })?;
     let status = super::output::style_text(
         "updated pm",
         anstyle::AnsiColor::Green.on_default(),
@@ -226,6 +229,26 @@ mod tests {
             format!("updated pm from {CURRENT_VERSION} to 9.0.0\n")
         );
         assert!(updater.installed.get());
+    }
+
+    #[test]
+    fn failed_update_check_returns_the_error_without_printing_a_status() {
+        struct Offline;
+        impl Updater for Offline {
+            fn available_version(&self) -> Result<Option<String>> {
+                Err(Error::Message("offline".into()))
+            }
+
+            fn install(&self, _: &str) -> Result<String> {
+                panic!("unexpected installation")
+            }
+        }
+
+        let mut output = Vec::new();
+        let error =
+            run_with(UpdateArgs { check: false }, &Offline, &mut output, false).unwrap_err();
+        assert_eq!(error.to_string(), "offline");
+        assert!(output.is_empty());
     }
 
     #[test]

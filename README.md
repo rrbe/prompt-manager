@@ -276,6 +276,8 @@ pm update
 pm update --check
 ```
 
+In a terminal, version checks and installation each show elapsed time on stderr after 300 ms. `--check` only checks for updates.
+
 ### 9. Data Storage
 
 The database defaults to `$HOME/.local/share/pm/pm.db` on macOS/Linux and `%LOCALAPPDATA%\pm\pm.db` on Windows. When `XDG_DATA_HOME` is set, `pm/pm.db` under that directory is used instead.

@@ -5,6 +5,21 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::error::Result;
+
+pub(super) fn run<T>(label: impl Into<String>, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    if !enabled() {
+        return work();
+    }
+
+    let progress = Progress::start(label.into());
+    let result = work();
+    let stopped = progress.stop();
+    let value = result?;
+    stopped?;
+    Ok(value)
+}
+
 pub(super) fn enabled() -> bool {
     io::stderr().is_terminal() && std::env::var("TERM").as_deref() != Ok("dumb")
 }

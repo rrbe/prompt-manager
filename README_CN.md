@@ -244,6 +244,8 @@ pm update
 pm update --check
 ```
 
+检查版本和安装更新时，每个阶段超过 300 毫秒就会在终端的 stderr 显示耗时。`--check` 只检查版本。
+
 ### 9. 数据存储
 
 macOS/Linux 的数据库默认存储在 `$HOME/.local/share/pm/pm.db`，Windows 默认存储在 `%LOCALAPPDATA%\pm\pm.db`。设置 `XDG_DATA_HOME` 后，则使用该目录下的 `pm/pm.db`。
