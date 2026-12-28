@@ -637,6 +637,62 @@ fn exec_requires_a_configured_command_and_reports_start_failures() {
         .stderr("");
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn interactive_terminal_confirms_input_and_clears_progress_before_output() {
+    let directory = TempDir::new().unwrap();
+    import_prompt(
+        directory.path(),
+        "wait.md",
+        "---\nname: wait\nexec: sh -c 'sleep 0.5; printf result; sleep 0.4'\n---\n\n{{details=fallback}}",
+    );
+
+    // script sends terminal EOF when its stdin closes.
+    for (action, color) in [("get", false), ("exec", true)] {
+        let mut command = Command::new("script");
+        command
+            .env("XDG_DATA_HOME", directory.path())
+            .env("TERM", "xterm")
+            .env_remove("NO_COLOR")
+            .env_remove("CLICOLOR_FORCE")
+            .env(if color { "CLICOLOR_FORCE" } else { "NO_COLOR" }, "1")
+            .timeout(std::time::Duration::from_secs(10));
+        #[cfg(target_os = "macos")]
+        command.args([
+            "-q",
+            "/dev/null",
+            assert_cmd::cargo::cargo_bin!("pm").to_str().unwrap(),
+            action,
+            "wait",
+            "-i",
+        ]);
+        #[cfg(target_os = "linux")]
+        command
+            .env("PM_BIN", assert_cmd::cargo::cargo_bin!("pm"))
+            .args([
+                "-qec",
+                &format!(r#""$PM_BIN" {action} wait -i"#),
+                "/dev/null",
+            ]);
+
+        let result = command.assert().success();
+        let text = String::from_utf8_lossy(&result.get_output().stdout);
+        if color {
+            assert!(
+                text.contains("\x1b[32m✓\x1b[0m Received 0 characters"),
+                "{text:?}"
+            );
+            let (before, after) = text.split_once("result").unwrap();
+            assert!(before.contains("Running sh... "), "{text:?}");
+            assert!(before.ends_with('\r'), "{text:?}");
+            assert!(!after.contains("Running"), "{text:?}");
+        } else {
+            assert!(text.contains("✓ Received 0 characters"), "{text:?}");
+            assert!(!text.contains('\x1b'), "{text:?}");
+        }
+    }
+}
+
 #[test]
 fn interactive_get_prompts_for_missing_variables_and_keeps_stdout_clean() {
     let directory = TempDir::new().unwrap();

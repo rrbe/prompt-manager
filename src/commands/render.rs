@@ -48,12 +48,14 @@ pub(super) fn render(arguments: PromptArgs, database: &mut Database) -> Result<R
     if arguments.interactive {
         let input = io::stdin();
         let output = io::stderr();
+        let terminal_input = input.is_terminal();
         prompt_for_variables(
             &template,
             &mut values,
             input.lock(),
-            output.lock(),
-            input.is_terminal(),
+            anstream::AutoStream::auto(output.lock()),
+            terminal_input,
+            terminal_input && output.is_terminal(),
         )?;
     } else if !values.contains_key("input")
         && let Some(input) = template
@@ -133,6 +135,7 @@ fn prompt_for_variables(
     mut input: impl BufRead,
     mut output: impl Write,
     eof_finishes_value: bool,
+    confirm: bool,
 ) -> Result<()> {
     let names: Vec<_> = template
         .variables()
@@ -165,7 +168,19 @@ fn prompt_for_variables(
             }
             value.push_str(&line);
         }
-        values.insert(name.clone(), value.trim().to_owned());
+        let value = value.trim();
+        if confirm {
+            let green = anstyle::AnsiColor::Green.on_default();
+            let count = value.chars().count();
+            let unit = if count == 1 {
+                "character"
+            } else {
+                "characters"
+            };
+            writeln!(output, "{green}✓{green:#} Received {count} {unit}")?;
+            output.flush()?;
+        }
+        values.insert(name.clone(), value.to_owned());
     }
 
     Ok(())
@@ -194,6 +209,7 @@ mod tests {
             &b"custom\nEOF\none\nEOF\ntwo\nlines\nEOF\n"[..],
             &mut output,
             false,
+            false,
         )
         .unwrap();
 
@@ -217,6 +233,7 @@ mod tests {
             &b"\n  first line\nsecond line  \n\nEOF\n"[..],
             Vec::new(),
             false,
+            false,
         )
         .unwrap();
 
@@ -231,6 +248,7 @@ mod tests {
             &b"unfinished\n"[..],
             Vec::new(),
             false,
+            false,
         )
         .unwrap_err();
 
@@ -238,6 +256,24 @@ mod tests {
             error.to_string(),
             "interactive input ended before completing variable: value"
         );
+    }
+
+    #[test]
+    fn confirms_trimmed_unicode_values_before_the_next_prompt() {
+        let mut output = Vec::new();
+        prompt_for_variables(
+            &ParsedTemplate::parse("{{first}} {{second}}"),
+            &mut HashMap::new(),
+            "  中文\n🙂  \nEOF\na\n".as_bytes(),
+            anstream::AutoStream::never(&mut output),
+            true,
+            true,
+        )
+        .unwrap();
+
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("✓ Received 4 characters\n[2/2] second"));
+        assert!(text.ends_with("✓ Received 1 character\n"));
     }
 
     #[test]
@@ -249,6 +285,7 @@ mod tests {
             &mut values,
             &b"first line\nsecond line\n"[..],
             Vec::new(),
+            true,
             true,
         )
         .unwrap();
