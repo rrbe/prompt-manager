@@ -9,11 +9,13 @@ use crate::{
     prompt::{markdown, validate_name},
 };
 
-use super::output::write_stdout;
+use super::{output::write_stdout, progress};
 
 pub fn run(arguments: ExportArgs, database: &mut Database) -> Result<()> {
     if arguments.all {
-        return export_all(arguments, database);
+        return progress::run("Exporting prompts", |progress| {
+            export_all(arguments, database, progress)
+        });
     }
 
     let name = arguments
@@ -26,10 +28,16 @@ pub fn run(arguments: ExportArgs, database: &mut Database) -> Result<()> {
     write_stdout(&markdown)
 }
 
-fn export_all(arguments: ExportArgs, database: &mut Database) -> Result<()> {
+fn export_all(
+    arguments: ExportArgs,
+    database: &mut Database,
+    progress: &progress::Progress,
+) -> Result<()> {
     fs::create_dir_all(&arguments.target)?;
     let names = database.list_prompt_names()?;
-    for name in names {
+    let total = names.len();
+    progress.set_count(0, total);
+    for (index, name) in names.into_iter().enumerate() {
         let prompt = database.get_prompt(&name)?;
         let markdown = markdown::export(&prompt.document)?;
         let destination = arguments.target.join(format!("{name}.md"));
@@ -38,6 +46,7 @@ fn export_all(arguments: ExportArgs, database: &mut Database) -> Result<()> {
             .expect("export destination always has a parent");
         fs::create_dir_all(directory)?;
         atomic_write(directory, &destination, &markdown)?;
+        progress.set_count(index + 1, total);
     }
     Ok(())
 }

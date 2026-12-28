@@ -221,6 +221,8 @@ pm import code-review.md
 pm export --all ./prompts/
 ```
 
+批量导出超过 300 毫秒时，终端的 stderr 会显示已写入的文件数和总数。
+
 ### 7. Shell 补全
 
 为 Bash、Zsh 或 Fish 生成静态补全脚本：

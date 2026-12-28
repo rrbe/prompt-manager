@@ -1,19 +1,18 @@
 use std::{
     io::{self, IsTerminal, Write},
-    sync::{Mutex, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
 
 use crate::error::Result;
 
-pub(super) fn run<T>(label: impl Into<String>, work: impl FnOnce() -> Result<T>) -> Result<T> {
-    if !enabled() {
-        return work();
-    }
-
+pub(super) fn run<T>(
+    label: impl Into<String>,
+    work: impl FnOnce(&Progress) -> Result<T>,
+) -> Result<T> {
     let progress = Progress::start(label.into());
-    let result = work();
+    let result = work(&progress);
     let stopped = progress.stop();
     let value = result?;
     stopped?;
@@ -29,18 +28,45 @@ struct Worker {
     thread: thread::JoinHandle<io::Result<()>>,
 }
 
-pub(super) struct Progress(Mutex<Option<Worker>>);
+#[derive(Default)]
+struct Count(Mutex<Option<(usize, usize)>>);
+
+impl Count {
+    fn status(&self, elapsed: Duration) -> String {
+        match *self.0.lock().unwrap() {
+            Some((completed, total)) => format!("{completed}/{total}"),
+            None => format!("{:.1}s", elapsed.as_secs_f32()),
+        }
+    }
+}
+
+pub(super) struct Progress {
+    worker: Mutex<Option<Worker>>,
+    count: Arc<Count>,
+}
 
 impl Progress {
     pub(super) fn start(label: String) -> Self {
-        let (done, receiver) = mpsc::channel();
-        let thread = thread::spawn(move || animate(&label, receiver, io::stderr()));
-        Self(Mutex::new(Some(Worker { done, thread })))
+        let count = Arc::<Count>::default();
+        let worker = enabled().then(|| {
+            let (done, receiver) = mpsc::channel();
+            let count = Arc::clone(&count);
+            let thread = thread::spawn(move || animate(&label, &count, receiver, io::stderr()));
+            Worker { done, thread }
+        });
+        Self {
+            worker: Mutex::new(worker),
+            count,
+        }
+    }
+
+    pub(super) fn set_count(&self, completed: usize, total: usize) {
+        *self.count.0.lock().unwrap() = Some((completed, total));
     }
 
     // Both output streams must wait for the last frame to clear before writing.
     pub(super) fn stop(&self) -> io::Result<()> {
-        let mut running = self.0.lock().unwrap();
+        let mut running = self.worker.lock().unwrap();
         if let Some(worker) = running.take() {
             drop(worker.done);
             worker.thread.join().unwrap()?;
@@ -49,17 +75,23 @@ impl Progress {
     }
 }
 
-fn animate(label: &str, done: mpsc::Receiver<()>, mut output: impl Write) -> io::Result<()> {
+fn animate(
+    label: &str,
+    count: &Count,
+    done: mpsc::Receiver<()>,
+    mut output: impl Write,
+) -> io::Result<()> {
     let started = Instant::now();
     let mut delay = Duration::from_millis(300);
-    let mut width = 0;
+    let mut width: usize = 0;
     for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".chars().cycle() {
         if done.recv_timeout(delay) != Err(mpsc::RecvTimeoutError::Timeout) {
             break;
         }
-        let line = format!("{frame} {label}... {:.1}s", started.elapsed().as_secs_f32());
+        let line = format!("{frame} {label}... {}", count.status(started.elapsed()));
+        let padding = width.saturating_sub(line.chars().count());
         width = line.chars().count();
-        write!(output, "\r{line}")?;
+        write!(output, "\r{line}{:padding$}", "")?;
         output.flush()?;
         delay = Duration::from_millis(100);
     }
@@ -75,11 +107,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn status_uses_completed_items_when_the_total_is_known() {
+        let progress = Progress::start("Exporting prompts".into());
+        let elapsed = Duration::from_millis(1200);
+        assert_eq!(progress.count.status(elapsed), "1.2s");
+        progress.set_count(0, 356);
+        assert_eq!(progress.count.status(elapsed), "0/356");
+        progress.set_count(128, 356);
+        assert_eq!(progress.count.status(elapsed), "128/356");
+        progress.stop().unwrap();
+    }
+
+    #[test]
     fn completed_work_leaves_the_terminal_untouched() {
         let (done, receiver) = mpsc::channel();
         drop(done);
         let mut output = Vec::new();
-        animate("Working", receiver, &mut output).unwrap();
+        animate("Working", &Count::default(), receiver, &mut output).unwrap();
         assert!(output.is_empty());
     }
 }

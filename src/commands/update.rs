@@ -104,7 +104,7 @@ fn run_with(
     output: &mut impl Write,
     colors_enabled: bool,
 ) -> Result<()> {
-    let available = progress::run("Checking for updates", || updater.available_version())?;
+    let available = progress::run("Checking for updates", |_| updater.available_version())?;
     let Some(version) = available else {
         let status = super::output::style_text(
             "is up to date",
@@ -125,7 +125,7 @@ fn run_with(
         return Ok(());
     }
 
-    let installed_version = progress::run(format!("Installing pm {version}"), || {
+    let installed_version = progress::run(format!("Installing pm {version}"), |_| {
         updater.install(&version)
     })?;
     let status = super::output::style_text(

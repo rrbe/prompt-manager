@@ -231,6 +231,8 @@ pm import code-review.md
 pm export --all ./prompts/
 ```
 
+When a bulk export takes longer than 300 ms, terminal stderr shows the number of files written and the total.
+
 ### Prompt Linting
 
 ```bash
