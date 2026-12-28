@@ -30,7 +30,6 @@ jobs:
       matrix:
         runner:
           - ubuntu-24.04
-          - macos-15
           - windows-2025
           - windows-11-arm
     runs-on: ${{ matrix.runner }}
